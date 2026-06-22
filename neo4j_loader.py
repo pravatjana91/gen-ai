@@ -160,3 +160,25 @@ class Neo4jLoader:
         )
         result = tx.run(query, query_text=query_text, max_results=max_results)
         return [record.data() for record in result]
+
+    def get_all_tickets_graph(self) -> List[Dict[str, str]]:
+        with self.driver.session() as session:
+            result = session.execute_read(self._fetch_all_tickets_graph)
+            return [record for record in result]
+
+    @staticmethod
+    def _fetch_all_tickets_graph(tx):
+        query = (
+            "MATCH (ticket:Ticket) "
+            "OPTIONAL MATCH (ticket)-[:LINKS_TO]->(linked:Ticket) "
+            "RETURN ticket.ticket_id AS ticket_id, "
+            "       ticket.summary AS summary, "
+            "       ticket.description AS description, "
+            "       ticket.status AS status, "
+            "       ticket.assignee AS assignee, "
+            "       collect(distinct linked.ticket_id) AS linked_ticket_ids "
+            "ORDER BY ticket_id"
+        )
+        result = tx.run(query)
+        return [record.data() for record in result]
+

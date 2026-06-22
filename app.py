@@ -93,8 +93,58 @@ def generate_graph_html(nodes, edges):
     </html>
     """
 
+
+def render_knowledge_graph(context, highlight_id=None):
+    nodes = []
+    edges = []
+    context_ids = {item["ticket_id"] for item in context}
+
+    for item in context:
+        status = item.get("status", "").lower()
+        if status in ["done", "resolved", "closed"]:
+            color = "#15803D"
+        elif status in ["in progress", "started"]:
+            color = "#D97706"
+        elif status in ["in review", "testing", "qa"]:
+            color = "#7C3AED"
+        elif status in ["to do", "open", "backlog"]:
+            color = "#2B5C8F"
+        else:
+            color = "#4B5563"
+
+        # Highlight the query ticket in the graph
+        border_color = "#ff9900" if highlight_id and item["ticket_id"] == highlight_id else color
+
+        nodes.append({
+            "id": item["ticket_id"],
+            "label": item["ticket_id"],
+            "title": f"<b>{item['ticket_id']}</b>: {item['summary']}<br>Status: {item['status']}<br>Assignee: {item['assignee']}",
+            "color": {
+                "background": color,
+                "border": border_color,
+                "highlight": {
+                    "background": "#ff9900",
+                    "border": "#ffffff"
+                }
+            }
+        })
+
+        for linked_id in item.get("linked_ticket_ids", []):
+            if linked_id in context_ids:
+                edges.append({
+                    "from": item["ticket_id"],
+                    "to": linked_id
+                })
+
+    # Render interactive graph
+    st.write("### Interactive Knowledge Graph")
+    html_code = generate_graph_html(nodes, edges)
+    components.html(html_code, height=420)
+
+
 DATA_DIR = Path(__file__).parent / "data"
 DATA_DIR.mkdir(exist_ok=True)
+
 
 st.set_page_config(page_title="Neo4j Jira RAG", layout="wide")
 
@@ -171,7 +221,7 @@ with tab_jira:
 st.markdown("---")
 
 st.subheader("Search or retrieve ticket context")
-query_type = st.radio("Query mode", ["By ticket ID", "Text search"], index=0)
+query_type = st.radio("Query mode", ["By ticket ID", "Text search", "Show total graph"], index=0)
 
 if query_type == "By ticket ID":
     query_ticket_id = st.text_input("Ticket ID to retrieve")
@@ -184,52 +234,8 @@ if query_type == "By ticket ID":
             if not context:
                 st.info("No linked tickets found for this ticket ID.")
             else:
-                # Build nodes and edges for the graph
-                nodes = []
-                edges = []
-                context_ids = {item["ticket_id"] for item in context}
-                
-                for item in context:
-                    status = item.get("status", "").lower()
-                    if status in ["done", "resolved", "closed"]:
-                        color = "#15803D"
-                    elif status in ["in progress", "started"]:
-                        color = "#D97706"
-                    elif status in ["in review", "testing", "qa"]:
-                        color = "#7C3AED"
-                    elif status in ["to do", "open", "backlog"]:
-                        color = "#2B5C8F"
-                    else:
-                        color = "#4B5563"
-                    
-                    # Highlight the query ticket in the graph
-                    border_color = "#ff9900" if item["ticket_id"] == query_ticket_id else color
-                    
-                    nodes.append({
-                        "id": item["ticket_id"],
-                        "label": item["ticket_id"],
-                        "title": f"<b>{item['ticket_id']}</b>: {item['summary']}<br>Status: {item['status']}<br>Assignee: {item['assignee']}",
-                        "color": {
-                            "background": color,
-                            "border": border_color,
-                            "highlight": {
-                                "background": "#ff9900",
-                                "border": "#ffffff"
-                            }
-                        }
-                    })
-                    
-                    for linked_id in item.get("linked_ticket_ids", []):
-                        if linked_id in context_ids:
-                            edges.append({
-                                "from": item["ticket_id"],
-                                "to": linked_id
-                            })
-                
                 # Render interactive graph
-                st.write("### Interactive Knowledge Graph")
-                html_code = generate_graph_html(nodes, edges)
-                components.html(html_code, height=420)
+                render_knowledge_graph(context, highlight_id=query_ticket_id)
                 
                 st.write("### Ticket Details")
                 for item in context:
@@ -253,6 +259,31 @@ if query_type == "By ticket ID":
                         st.write("### Answer")
                         st.write(answer)
 
+elif query_type == "Show total graph":
+    with st.spinner("Fetching entire Neo4j graph..."):
+        try:
+            context = loader.get_all_tickets_graph()
+            if not context:
+                st.info("No tickets found in the Neo4j database.")
+            else:
+                render_knowledge_graph(context)
+                
+                st.write("### All Tickets Details")
+                for item in context:
+                    linked_ids = item.get("linked_ticket_ids", [])
+                    linked_ids = [str(x) for x in linked_ids if x]
+                    links_str = ", ".join(linked_ids)
+                    links_md = f"  \n**Linked to:** {links_str}" if links_str else ""
+                    st.markdown(
+                        f"**{item['ticket_id']}** — {item['summary']}\n\n"
+                        f"**Status:** {item['status']}  \n"
+                        f"**Assignee:** {item['assignee']}  \n"
+                        f"**Description:** {item['description']}"
+                        f"{links_md}"
+                    )
+        except Exception as e:
+            st.error(f"Failed to fetch total graph: {e}")
+
 else:
     search_text = st.text_input("Search text")
     if st.button("Search tickets"):
@@ -270,3 +301,4 @@ else:
                 )
 
 loader.close()
+
