@@ -1,0 +1,6 @@
+pandas
+streamlit
+neo4j
+anthropic
+python-dotenv
+jira
